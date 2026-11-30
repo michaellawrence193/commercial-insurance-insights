@@ -10,3 +10,7 @@ pytest>=8.0
 # Part 2: retention model
 scikit-learn>=1.5
 joblib>=1.4
+
+# Part 3: dashboard and AI access
+streamlit>=1.50
+mcp>=2.2

@@ -5,7 +5,9 @@ insurer that sells Business Owner's Policies (property + general liability) to
 small businesses through independent agencies: from messy policy-system data to
 tested data models, retention prediction, pricing economics and a dashboard.
 
-> **Status:** Part 2 of 3 complete — data, models and tests, plus a retention model and break-even pricing.
+> **Status:** All 3 parts complete — from raw policy data to a live dashboard and an AI-queryable data product.
+>
+> **Live dashboard:** _add your Streamlit link here_
 
 ## Why this project
 
@@ -20,7 +22,7 @@ messy. This project walks through the lifecycle an analytics engineer owns:
 |---|---|---|---|
 | 1 | Source data with planted issues; layered SQL models; data quality tests | Python, DuckDB, pytest | ✅ |
 | 2 | Retention model and break-even premium increase (losses + cost to replace an account) | scikit-learn | ✅ |
-| 3 | Dashboard and AI access via an MCP server | Streamlit, MCP | ⬜ |
+| 3 | Dashboard and AI access via an MCP server | Streamlit, MCP | ✅ |
 
 ## The source data
 
@@ -62,6 +64,7 @@ raw  ──►  staging  ──►  intermediate  ──►  marts
 | `fct_policies` | a policy term | Written vs. **earned** premium, commission, claims, incurred losses |
 | `fct_claims` | a claim | Incurred = paid + reserve; days to report and to close |
 | `fct_policy_months` | a policy in a month | Earned premium by month — the basis of loss ratios |
+| `fct_acquisition_costs` | a cost line to win a new account | Underwriting, inspection, marketing, agency incentives |
 
 **Insurance-specific rules:**
 - A claim only counts against a policy if the **loss happened while the policy was
@@ -73,7 +76,7 @@ raw  ──►  staging  ──►  intermediate  ──►  marts
 
 ## Data quality tests
 
-`pytest` runs 59 tests in a few seconds:
+`pytest` runs 81 tests in a few seconds:
 
 | Test file | What it checks |
 |---|---|
@@ -81,6 +84,7 @@ raw  ──►  staging  ──►  intermediate  ──►  marts
 | `test_planted_issues.py` | The pipeline caught **exactly** the planted records, by ID |
 | `test_governance.py` | No sensitive owner data in any mart |
 | `test_ml.py` | Features keep the policy grain, contain no outcome columns, and every active policy gets one valid score |
+| `test_mcp_server.py` | The AI can't reach raw/staging data, owner details, files, or write anything; curated tools match the warehouse |
 | `test_economics.py` | Pricing inputs are complete, credibility weights are valid, profit adds up, and riskier tiers justify higher increases |
 
 ## Retention model
@@ -148,6 +152,52 @@ than proof of cause. Renewal pricing is also regulated: rates follow filed ratin
 plans, and several states restrict using a customer's likelihood to renew in pricing,
 so tiers based on **loss experience** (experience rating) are the defensible version.
 
+## Dashboard
+
+`src/dashboard.py` is a Streamlit app, filterable by industry:
+
+- **Book overview:** policies in force, earned premium, loss ratio and retention (last 12
+  months vs. the 12 before), monthly premium, a rolling 12-month loss ratio, and a
+  by-industry table.
+- **Renewal pricing:** a slider for the renewal increase, the **break-even curve** of
+  expected 12-month profit, break-even by **risk tier**, and renewals in the next 90 days
+  ranked by risk of lapsing.
+- **Claims:** frequency, severity and time to close by cause of loss.
+- **Data quality:** records received, deduplicated, quarantined and used, and known limitations.
+
+Metric definitions live in one module, `src/metrics.py`, used by both the dashboard and
+the MCP server, so "loss ratio" means exactly the same thing everywhere. On a fresh
+deploy the app builds the warehouse and trains the model itself.
+
+## AI access (MCP server)
+
+`src/mcp_server.py` lets an AI assistant like Claude answer questions in plain English,
+such as *"What's the loss ratio for contractors, and is it improving?"* or *"What renewal
+increase earns the most for unprofitable accounts?"*
+
+| Tool | What it does |
+|---|---|
+| `book_summary` | Policies in force, premium, loss ratio, retention and open claims, with definitions |
+| `pricing_what_if` | Renewals and expected profit at any increase, plus break-even overall and by risk tier |
+| `at_risk_renewals` | Upcoming renewals most likely to lapse, with expected loss ratio |
+| `claims_summary` | Claims by cause: count, incurred, average size, days to close |
+| `list_tables` / `run_sql` | Documented tables and read-only SQL for anything else |
+
+**Governance by construction:** `run_sql` queries an in-memory copy of only the `marts`,
+`ml` and `audit` layers. Business owners' names, emails, phone numbers and tax IDs live
+in `raw`/`staging`, which are never copied in. File access is disabled and only single
+`SELECT` statements run. Tests verify each rule.
+
+To connect it, add an entry to `claude_desktop_config.json` (Windows: `%APPDATA%\Claude\`)
+with your own paths, then fully quit and reopen Claude Desktop:
+
+```json
+"keystone-insurance": {
+  "command": "C:\\path\\to\\commercial-insurance-insights\\.venv\\Scripts\\python.exe",
+  "args": ["C:\\path\\to\\commercial-insurance-insights\\src\\mcp_server.py"]
+}
+```
+
 ## Getting started
 
 ```powershell
@@ -158,6 +208,7 @@ python src/generate_data.py      # 1. create the raw source data
 python src/build_models.py       # 2. build the warehouse
 python src/train_model.py        # 3. train the retention model and score active policies
 pytest                           # 4. run all tests
+streamlit run src/dashboard.py   # 5. open the dashboard
 
 # Explore with any SQL query:
 python src/query.py "select industry, round(sum(incurred_losses) / sum(earned_premium), 3) as loss_ratio from marts.fct_policies group by 1 order by 2 desc"

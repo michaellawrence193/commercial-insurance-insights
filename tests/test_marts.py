@@ -15,6 +15,7 @@ PRIMARY_KEYS = [
     ("marts.fct_policies", "policy_id"),
     ("marts.fct_claims", "claim_id"),
     ("marts.fct_policy_months", "policy_id, month_start"),
+    ("marts.fct_acquisition_costs", "cost_id"),
 ]
 
 
@@ -42,6 +43,7 @@ FOREIGN_KEYS = [
     ("marts.fct_policies", "agency_id", "marts.dim_agencies", "agency_id"),
     ("marts.fct_claims", "policy_id", "marts.fct_policies", "policy_id"),
     ("marts.fct_policy_months", "policy_id", "marts.fct_policies", "policy_id"),
+    ("marts.fct_acquisition_costs", "policy_id", "marts.fct_policies", "policy_id"),
 ]
 
 
@@ -116,6 +118,7 @@ def test_business_rule(con, rule, sql):
 @pytest.mark.parametrize("staging, mart, source", [
     ("staging.stg_policies", "marts.fct_policies", "policies"),
     ("staging.stg_claims", "marts.fct_claims", "claims"),
+    ("staging.stg_acquisition_costs", "marts.fct_acquisition_costs", "acquisition_costs"),
 ])
 def test_rows_reconcile_across_layers(con, staging, mart, source):
     staged, in_mart, rejected = con.execute(f"""

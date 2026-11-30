@@ -78,8 +78,7 @@ ACTIVE_POLICIES_SQL = """
     acquisition as (
         select avg(total) as avg_acquisition_cost
         from (select policy_id, sum(amount) as total
-              from intermediate.int_acquisition_costs_validated
-              where dq_issue is null group by 1)
+              from marts.fct_acquisition_costs group by 1)
     )
     select
         f.*,

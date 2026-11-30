@@ -43,6 +43,7 @@ BUILD_ORDER = [
     "marts/dim_accounts",
     "marts/fct_policies",
     "marts/fct_claims",
+    "marts/fct_acquisition_costs",
     "marts/fct_policy_months",
     "audit/rejected_records",
     "ml/policy_renewal_features",
