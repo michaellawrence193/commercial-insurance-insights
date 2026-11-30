@@ -113,7 +113,8 @@ def new_account(account_rows: list, agencies: pd.DataFrame, first_effective: dat
         "owner_email": f"{owner_first.lower()}.{owner_last.lower()}@example.com",
         "owner_phone": fake.numerify("###-###-####"),
         "tax_id": fake.numerify("##-#######"),
-        "first_policy_date": first_effective,
+        "first_policy_date": first_effective,   # first policy in this export
+        "customer_since": None,                  # when they first became a customer (set below)
     }
     account_rows.append(account)
     # Hidden "risk quality": some businesses are simply more claim-prone.
@@ -207,6 +208,7 @@ def make_book(agencies: pd.DataFrame):
         # Accounts already on the books in 2021 have some prior history with us
         prior_years = int(rng.integers(0, 8))
         tenure_start = effective - timedelta(days=365 * prior_years)
+        account["customer_since"] = tenure_start
         deductible = int(rng.choice(list(DEDUCTIBLES), p=[0.5, 0.35, 0.15]))
         premium = base_premium(account, deductible) * rng.uniform(0.9, 1.1)
         rate_change = None
@@ -276,6 +278,7 @@ def make_book(agencies: pd.DataFrame):
                 break
             account = new_account(account_rows, agencies, effective)
             tenure_start = effective
+            account["customer_since"] = tenure_start
             deductible = int(rng.choice(list(DEDUCTIBLES), p=[0.5, 0.35, 0.15]))
             premium = base_premium(account, deductible) * rng.uniform(0.9, 1.1)
             rate_change = None

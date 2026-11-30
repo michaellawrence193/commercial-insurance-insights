@@ -5,7 +5,7 @@ insurer that sells Business Owner's Policies (property + general liability) to
 small businesses through independent agencies: from messy policy-system data to
 tested data models, retention prediction, pricing economics and a dashboard.
 
-> **Status:** Part 1 of 3 complete — source data, SQL models and data quality tests.
+> **Status:** Part 2 of 3 complete — data, models and tests, plus a retention model and break-even pricing.
 
 ## Why this project
 
@@ -19,7 +19,7 @@ messy. This project walks through the lifecycle an analytics engineer owns:
 | Part | What | Tools | Status |
 |---|---|---|---|
 | 1 | Source data with planted issues; layered SQL models; data quality tests | Python, DuckDB, pytest | ✅ |
-| 2 | Retention model and break-even premium increase (losses + cost to replace an account) | scikit-learn | ⬜ |
+| 2 | Retention model and break-even premium increase (losses + cost to replace an account) | scikit-learn | ✅ |
 | 3 | Dashboard and AI access via an MCP server | Streamlit, MCP | ⬜ |
 
 ## The source data
@@ -73,13 +73,80 @@ raw  ──►  staging  ──►  intermediate  ──►  marts
 
 ## Data quality tests
 
-`pytest` runs 43 tests in under a second:
+`pytest` runs 59 tests in a few seconds:
 
 | Test file | What it checks |
 |---|---|
 | `test_marts.py` | Grain, referential integrity, accepted values, business rules (coverage period, no overlapping terms, earned ≤ written), and reconciliation (rows, incurred losses, and monthly earned premium) |
 | `test_planted_issues.py` | The pipeline caught **exactly** the planted records, by ID |
 | `test_governance.py` | No sensitive owner data in any mart |
+| `test_ml.py` | Features keep the policy grain, contain no outcome columns, and every active policy gets one valid score |
+| `test_economics.py` | Pricing inputs are complete, credibility weights are valid, profit adds up, and riskier tiers justify higher increases |
+
+## Retention model
+
+**Business question:** which accounts are likely to leave at renewal, and why?
+
+`src/train_model.py` trains on policy terms that already reached renewal and scores
+every active policy. Inputs are limited to what's known before the business decides:
+the premium increase offered, tenure, first-term status, claims and claim handling,
+coverage and business profile.
+
+| Model | Test AUC |
+|---|---|
+| Always guess "renews" | 0.500 |
+| **Logistic regression** | **0.621** |
+| **Best possible** — the simulation's own formula | **0.632** |
+| With a leaky "next term" feature (invalid) | 0.999 |
+
+- **Ceiling check.** Because the data is simulated, the true renewal probability of
+  every business is known. The model reaches 98% of the best AUC achievable, so
+  improving it would take new data, not a more complex algorithm.
+- **Accuracy is the wrong yardstick here:** 78% of accounts renew, so "everyone
+  renews" is right 77.6% of the time, slightly *more* often than the model at a 50%
+  cutoff. AUC measures what matters: ranking who's at risk.
+- **Time-based split** and a **leakage demo**, as in the multifamily project.
+
+## Break-even premium increases
+
+`src/economics.py` prices any renewal increase over the next 12 months:
+
+```
+If the account renews:  premium × (1 + increase) − commission − expenses − expected claims
+If it leaves:           a replacement account after ~3 months, at a higher commission and
+                        loss ratio, minus the cost of winning it
+Expected profit       = P(renew) × renew + (1 − P(renew)) × leave
+```
+
+**Expected claims use credibility weighting**, a standard actuarial method: each
+account's own loss history is blended with its industry's average, and trusted more
+the more years of history it has.
+
+**Findings:**
+
+- **Every lost account costs money.** A replacement pays a higher new-business
+  commission, runs a higher loss ratio (61.5% vs. 49.3% for renewals — accounts with
+  bad losses get surcharged and leave, so the renewing book keeps the better risks),
+  and costs ~$570 to win.
+- **The break-even depends on the account's risk:**
+
+  | Risk tier | Accounts | Expected loss ratio | Break-even increase |
+  |---|---|---|---|
+  | Profitable | 763 | 28% | 0% |
+  | Average | 249 | 56% | 0.5% |
+  | Unprofitable | 126 | 122% | 20% (top of range) |
+
+- **Unprofitable accounts lose money at any increase up to 20%**, so the real
+  options are re-underwriting (a higher deductible, loss-control requirements) or
+  non-renewal, not just a bigger price.
+- **Pricing by tier earns ~$82K more a year (+12%)** than the best single flat increase.
+
+**Assumptions and limits:** 10% expense ratio, 5% loss trend, 3 months to replace an
+account, a 12-month horizon (repeated 0% increases while claim costs rise would erode
+margins over several years), and a retention model that shows association rather
+than proof of cause. Renewal pricing is also regulated: rates follow filed rating
+plans, and several states restrict using a customer's likelihood to renew in pricing,
+so tiers based on **loss experience** (experience rating) are the defensible version.
 
 ## Getting started
 
@@ -89,7 +156,8 @@ python -m venv .venv
 pip install -r requirements.txt
 python src/generate_data.py      # 1. create the raw source data
 python src/build_models.py       # 2. build the warehouse
-pytest                           # 3. run the data quality tests
+python src/train_model.py        # 3. train the retention model and score active policies
+pytest                           # 4. run all tests
 
 # Explore with any SQL query:
 python src/query.py "select industry, round(sum(incurred_losses) / sum(earned_premium), 3) as loss_ratio from marts.fct_policies group by 1 order by 2 desc"

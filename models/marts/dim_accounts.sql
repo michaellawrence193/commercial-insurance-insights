@@ -18,5 +18,6 @@ select
     employees,
     years_in_business,
     owner_email is not null                   as has_email_on_file,
-    first_policy_date
+    first_policy_date,
+    customer_since
 from staging.stg_accounts
