@@ -1,0 +1,14 @@
+# Python virtual environment and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Generated data and models -- recreate with the commands in the README
+data/
+artifacts/
+
+# Editor / OS files
+.vscode/
+.DS_Store
+Thumbs.db
