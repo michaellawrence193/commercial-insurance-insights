@@ -7,7 +7,7 @@ tested data models, retention prediction, pricing economics and a dashboard.
 
 > **Status:** All 3 parts complete — from raw policy data to a live dashboard and an AI-queryable data product.
 >
-> **Live dashboard:** _add your Streamlit link here_
+> **Live dashboard:** https://commercial-insurance-insights-mxdjbwqysxdruaroqqgurs.streamlit.app/
 
 ## Why this project
 
