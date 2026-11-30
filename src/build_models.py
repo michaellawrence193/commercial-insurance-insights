@@ -27,7 +27,7 @@ RAW_DIR = PROJECT_ROOT / "data" / "raw"
 MODELS_DIR = PROJECT_ROOT / "models"
 DB_PATH = PROJECT_ROOT / "data" / "warehouse.duckdb"
 
-RAW_TABLES = ["agencies", "accounts", "policies", "claims", "acquisition_costs"]
+RAW_TABLES = ["agencies", "accounts", "policies", "claims", "acquisition_costs", "claim_transactions"]
 
 # Build order matters: a model can only select from models built before it.
 BUILD_ORDER = [
@@ -36,15 +36,20 @@ BUILD_ORDER = [
     "staging/stg_policies",
     "staging/stg_claims",
     "staging/stg_acquisition_costs",
+    "staging/stg_claim_transactions",
     "intermediate/int_policies_validated",
     "intermediate/int_claims_validated",
     "intermediate/int_acquisition_costs_validated",
+    "intermediate/int_claim_transactions_validated",
     "marts/dim_agencies",
     "marts/dim_accounts",
     "marts/fct_policies",
     "marts/fct_claims",
     "marts/fct_acquisition_costs",
     "marts/fct_policy_months",
+    "marts/fct_claim_transactions",
+    "marts/fct_claim_valuations",
+    "marts/agg_loss_development",
     "audit/rejected_records",
     "ml/policy_renewal_features",
 ]

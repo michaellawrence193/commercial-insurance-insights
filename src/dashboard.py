@@ -25,6 +25,7 @@ import build_models
 import economics
 import generate_data
 import metrics
+import reserving
 import train_model
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -42,7 +43,8 @@ st.set_page_config(page_title="Keystone Insurance Insights", page_icon="🛡️"
 # ---------------------------------------------------------------------------
 # Data access
 # ---------------------------------------------------------------------------
-REQUIRED_TABLES = ["marts.fct_policy_months", "ml.policy_renewal_features", "ml.retention_scores"]
+REQUIRED_TABLES = ["marts.fct_policy_months", "marts.agg_loss_development",
+                   "ml.policy_renewal_features", "ml.retention_scores"]
 
 
 def warehouse_is_current() -> bool:
@@ -110,8 +112,8 @@ if not picked:
     st.info("Select at least one industry.")
     st.stop()
 
-tab_book, tab_pricing, tab_claims, tab_quality = st.tabs(
-    ["Book overview", "Renewal pricing", "Claims", "Data quality"])
+tab_book, tab_pricing, tab_claims, tab_development, tab_quality = st.tabs(
+    ["Book overview", "Renewal pricing", "Claims", "Loss development", "Data quality"])
 
 # ---------------------------------------------------------------------------
 # Tab 1: Book overview
@@ -132,7 +134,8 @@ with tab_book:
               f"{(now['retention'] - before['retention']) * 100:+.1f} pts",
               help=metrics.DEFINITIONS["retention"])
     st.caption("Recent loss ratios are **immature**: some recent losses haven't been reported yet, and "
-               "open claims may need more money. Recent months usually look better than they'll end up.")
+               "open claims may need more money. The **Loss development** tab estimates how much "
+               "(for the whole book; industry filters don't apply there).")
 
     monthly = metrics.monthly(q, picked)
     left, right = st.columns(2)
@@ -322,7 +325,85 @@ with tab_claims:
                    "slow claims make an account less likely to renew.")
 
 # ---------------------------------------------------------------------------
-# Tab 4: Data quality
+# Tab 4: Loss development
+# ---------------------------------------------------------------------------
+with tab_development:
+    st.markdown(
+        "A quarter's losses keep changing after it ends: late claims get reported, and open claims are "
+        "re-estimated. The **triangle** below shows what each accident quarter's loss ratio looked like at "
+        "each age. Older quarters show how much losses typically grow, which is used to estimate what newer "
+        "quarters will **ultimately** cost. The gap is **IBNR** (incurred but not reported). "
+        "Covers the whole book."
+    )
+    triangle = reserving.load_triangle(q)
+    estimates = reserving.estimate_ultimates(triangle)
+    factors = reserving.development_factors(triangle)
+    truth = reserving.true_ultimates(q)
+    last4 = estimates.tail(4)
+    ep4 = last4.earned_premium.sum()
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("IBNR estimate (Bornhuetter-Ferguson)", f"${estimates.bf_ibnr.sum():,.0f}",
+              help="Expected further losses on claims that already happened: late-reported claims plus "
+                   "growth on open claims.")
+    c2.metric("Loss ratio, last 4 quarters: recorded", f"{last4.incurred.sum() / ep4:.1%}")
+    c3.metric("...estimated ultimate", f"{last4.bf_ultimate.sum() / ep4:.1%}",
+              f"+{(last4.bf_ultimate.sum() - last4.incurred.sum()) / ep4 * 100:.1f} pts for IBNR",
+              delta_color="off")
+    c4.metric("Newest quarter, % developed", f"{estimates.percent_developed.iloc[-1]:.0%}",
+              help="Share of its eventual losses the newest quarter has already recorded, based on how "
+                   "older quarters developed.")
+
+    st.subheader("Loss ratio triangle")
+    grid = reserving.to_grid(triangle.assign(lr=triangle.incurred / triangle.earned_premium), "lr")
+    shown_ages = [a for a in grid.columns if a <= 24]
+    grid = grid[shown_ages].iloc[::-1].astype(float)
+    grid.columns = [f"{a} mo" for a in shown_ages]
+    grid.index.name = "Accident quarter"
+    # Format as text so cells that don't exist yet show as blank
+    st.dataframe(grid.map(lambda v: "" if pd.isna(v) else f"{v:.1%}"), width="stretch", height=360)
+    early = factors.set_index("age_months")
+    st.caption(
+        f"Rows: the quarter when losses happened, newest first. Columns: months since the quarter began "
+        f"(ages over 24 months are fully developed and not shown). Typical growth: x{early.factor[3]:.3f} "
+        f"from 3 to 6 months, x{early.factor[6]:.3f} from 6 to 9, then flat. This book is mostly property, "
+        f"which reports and settles quickly; general liability claims can develop for years."
+    )
+
+    st.subheader("How quickly losses develop")
+    curve = factors[factors.age_months <= 24].assign(percent_developed=lambda d: 1 / d.cdf_to_ultimate)
+    base = alt.Chart(curve).encode(x=alt.X("age_months:Q", title="Months since the quarter began",
+                                           scale=alt.Scale(domain=[3, 24]), axis=alt.Axis(values=list(range(3, 25, 3)))))
+    line = base.mark_line(color=BLUE, strokeWidth=2, point=alt.OverlayMarkDef(size=60, color=BLUE)).encode(
+        y=alt.Y("percent_developed:Q", title="Share of final losses recorded", axis=alt.Axis(format=".0%"),
+                scale=alt.Scale(zero=False)),
+        tooltip=[alt.Tooltip("age_months:Q", title="Months"),
+                 alt.Tooltip("percent_developed:Q", title="Share recorded", format=".1%")])
+    st.altair_chart(line.properties(height=240), width="stretch")
+    st.caption(f"At 3 months a quarter has typically recorded {curve.percent_developed.iloc[0]:.0%} of its "
+               f"final losses; by 9 months, essentially all of it.")
+
+    if truth is not None:
+        with st.expander("How good are the estimates? (checked against the simulation's true answer)"):
+            check = reserving.compare_to_truth(estimates, truth).tail(4)
+            check["quarter"] = check.accident_quarter.dt.to_period("Q").astype(str)
+            st.dataframe(
+                check[["quarter", "incurred", "ibnr", "bf_ibnr", "true_ibnr"]], hide_index=True, width="stretch",
+                column_config={
+                    "quarter": "Accident quarter",
+                    "incurred": st.column_config.NumberColumn("Recorded today", format="dollar"),
+                    "ibnr": st.column_config.NumberColumn("IBNR: chain ladder", format="dollar"),
+                    "bf_ibnr": st.column_config.NumberColumn("IBNR: Bornhuetter-Ferguson", format="dollar"),
+                    "true_ibnr": st.column_config.NumberColumn("IBNR: true", format="dollar"),
+                })
+            st.markdown(
+                "Real insurers only learn the true answer years later; a simulation knows it now. Both methods "
+                "**underestimate the newest quarter**, which had a few unusually large late claims. "
+                "Bornhuetter-Ferguson gets closer because it leans on the expected loss ratio instead of "
+                "the newest quarter's thin record. IBNR for the newest quarter is best read as a range.")
+
+# ---------------------------------------------------------------------------
+# Tab 5: Data quality
 # ---------------------------------------------------------------------------
 with tab_quality:
     st.markdown("Source data is checked on every build. Records that fail a business rule are "

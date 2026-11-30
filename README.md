@@ -7,7 +7,7 @@ tested data models, retention prediction, pricing economics and a dashboard.
 
 > **Status:** All 3 parts complete — from raw policy data to a live dashboard and an AI-queryable data product.
 >
-> **Live dashboard:** https://commercial-insurance-insights-mxdjbwqysxdruaroqqgurs.streamlit.app/
+> **Live dashboard:** [Keystone Insurance Insights](https://commercial-insurance-insights-mxdjbwqysxdruaroqqgurs.streamlit.app/)
 
 ## Why this project
 
@@ -40,6 +40,7 @@ increase, tenure, a slow claim experience — which Part 2 will try to rediscove
 | `policies` | a 12-month policy term | `policy_id` | `account_id` |
 | `claims` | a reported loss | `claim_id` | `policy_id`, `account_id` |
 | `acquisition_costs` | a cost line item to win a new account | `cost_id` | `policy_id` |
+| `claim_transactions` | a change to a claim: reserve set, payment, revision, close | `transaction_id` | `claim_id` |
 
 The generator plants eight kinds of problems — duplicate policies, orphan claims,
 **losses outside the policy period**, backwards dates, invalid premiums, missing
@@ -65,6 +66,9 @@ raw  ──►  staging  ──►  intermediate  ──►  marts
 | `fct_claims` | a claim | Incurred = paid + reserve; days to report and to close |
 | `fct_policy_months` | a policy in a month | Earned premium by month — the basis of loss ratios |
 | `fct_acquisition_costs` | a cost line to win a new account | Underwriting, inspection, marketing, agency incentives |
+| `fct_claim_transactions` | a claim transaction | Sums to each claim's paid and reserve, to the cent |
+| `fct_claim_valuations` | a claim at a month-end | **Point-in-time** paid, reserve and incurred |
+| `agg_loss_development` | an accident quarter at an age | The loss development triangle |
 
 **Insurance-specific rules:**
 - A claim only counts against a policy if the **loss happened while the policy was
@@ -76,7 +80,7 @@ raw  ──►  staging  ──►  intermediate  ──►  marts
 
 ## Data quality tests
 
-`pytest` runs 81 tests in a few seconds:
+`pytest` runs 98 tests in a few seconds:
 
 | Test file | What it checks |
 |---|---|
@@ -84,6 +88,7 @@ raw  ──►  staging  ──►  intermediate  ──►  marts
 | `test_planted_issues.py` | The pipeline caught **exactly** the planted records, by ID |
 | `test_governance.py` | No sensitive owner data in any mart |
 | `test_ml.py` | Features keep the policy grain, contain no outcome columns, and every active policy gets one valid score |
+| `test_loss_development.py` | Claim history reconciles to the snapshot, the triangle reconciles to claims, and IBNR estimates are checked against the **true** answer |
 | `test_mcp_server.py` | The AI can't reach raw/staging data, owner details, files, or write anything; curated tools match the warehouse |
 | `test_economics.py` | Pricing inputs are complete, credibility weights are valid, profit adds up, and riskier tiers justify higher increases |
 
@@ -152,6 +157,42 @@ than proof of cause. Renewal pricing is also regulated: rates follow filed ratin
 plans, and several states restrict using a customer's likelihood to renew in pricing,
 so tiers based on **loss experience** (experience rating) are the defensible version.
 
+## Loss development and IBNR
+
+The claims table is a snapshot; `claim_transactions` is the history behind it — the first
+reserve estimate, payments, revisions and closure. From it, `fct_claim_valuations` shows what
+every claim looked like at each month-end, and `agg_loss_development` builds the **loss
+triangle**: what each accident quarter's losses looked like 3, 6, 9… months in.
+
+`src/reserving.py` estimates each quarter's **ultimate** losses and the **IBNR** (losses that
+happened but aren't fully recorded yet) two ways:
+
+- **Chain ladder:** learn from older quarters how much losses grow at each age, and apply it.
+- **Bornhuetter-Ferguson:** for young quarters, lean on an expected loss ratio instead of a thin
+  early record.
+
+**Because the data is simulated, the true answer is known** (the generator records every claim's
+true final cost, including claims not yet reported), so the estimates can be checked — something
+real insurers can only do years later:
+
+| Last 4 quarters | Loss ratio |
+|---|---|
+| Recorded today | 40.2% |
+| Chain ladder | 40.7% |
+| Bornhuetter-Ferguson | 41.0% |
+| **True final** | **41.8%** |
+
+**Findings:**
+
+- **The drop from a 69% to a ~41% loss ratio is real**, not an artifact of immature data:
+  unreported and developing claims account for under 2 points.
+- **Injury claims start under-reserved** and end ~34% above their first estimate; property claims
+  end ~4% below. That's why liability lines need longer development.
+- **The newest quarter is the hard part.** Both methods underestimated its IBNR ($15K and $24K vs.
+  $49K true) because of a few unusually large late claims. Bornhuetter-Ferguson came closer, which
+  is why actuaries use it for young periods. IBNR for the newest quarter is a range, not a number.
+- This book is mostly property and develops within ~9 months; general liability takes years.
+
 ## Dashboard
 
 `src/dashboard.py` is a Streamlit app, filterable by industry:
@@ -163,6 +204,8 @@ so tiers based on **loss experience** (experience rating) are the defensible ver
   expected 12-month profit, break-even by **risk tier**, and renewals in the next 90 days
   ranked by risk of lapsing.
 - **Claims:** frequency, severity and time to close by cause of loss.
+- **Loss development:** the loss triangle, how quickly losses develop, IBNR by two methods, and how
+  the estimates compare with the true answer.
 - **Data quality:** records received, deduplicated, quarantined and used, and known limitations.
 
 Metric definitions live in one module, `src/metrics.py`, used by both the dashboard and
@@ -181,6 +224,7 @@ increase earns the most for unprofitable accounts?"*
 | `pricing_what_if` | Renewals and expected profit at any increase, plus break-even overall and by risk tier |
 | `at_risk_renewals` | Upcoming renewals most likely to lapse, with expected loss ratio |
 | `claims_summary` | Claims by cause: count, incurred, average size, days to close |
+| `loss_development` | IBNR and ultimate loss ratios by accident quarter, and development factors |
 | `list_tables` / `run_sql` | Documented tables and read-only SQL for anything else |
 
 **Governance by construction:** `run_sql` queries an in-memory copy of only the `marts`,

@@ -12,3 +12,8 @@ union all
 
 select 'acquisition_costs', cost_id, dq_issue
 from intermediate.int_acquisition_costs_validated where dq_issue is not null
+
+union all
+
+select 'claim_transactions', transaction_id, dq_issue
+from intermediate.int_claim_transactions_validated where dq_issue is not null

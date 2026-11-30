@@ -35,6 +35,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import economics  # noqa: E402
 import metrics  # noqa: E402
+import reserving  # noqa: E402
 import train_model  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -49,8 +50,9 @@ mcp = MCPServer(
     "keystone-insurance",
     instructions=(
         "Data for Keystone Mutual, a fictional insurer of small businesses (Business Owner's "
-        "Policies), as of October 1, 2026. Prefer book_summary, pricing_what_if, at_risk_renewals "
-        "and claims_summary for standard metrics; use list_tables and run_sql for anything else. "
+        "Policies), as of October 1, 2026. Prefer book_summary, pricing_what_if, at_risk_renewals, "
+        "claims_summary and loss_development for standard metrics; use list_tables and run_sql "
+        "for anything else. "
         f"Valid industries: {', '.join(metrics.INDUSTRIES)}. Report the definitions and caveats "
         "the tools return alongside the numbers."
     ),
@@ -273,6 +275,43 @@ def claims_summary(industry: str | None = None) -> dict:
                       "incurred": r(c.incurred_losses, 0), "avg_claim": r(c.avg_severity, 0),
                       "avg_days_to_close": r(c.avg_days_to_close, 1)} for c in causes.itertuples()],
         "definitions": {"incurred": "Paid so far plus reserves (estimated amount still owed on open claims)."},
+    }
+
+
+@mcp.tool()
+def loss_development(quarters: int = 8) -> dict:
+    """Loss development and IBNR for the whole book: how much each recent accident quarter's
+    losses are expected to grow, by the chain-ladder and Bornhuetter-Ferguson methods, plus the
+    development factors learned from older quarters. quarters = how many recent quarters to show."""
+    triangle = reserving.load_triangle(query_df)
+    estimates = reserving.estimate_ultimates(triangle).tail(int(min(max(quarters, 1), 19)))
+    factors = reserving.development_factors(triangle)
+    return {
+        "as_of": "2026-09-30",
+        "by_accident_quarter": [{
+            "accident_quarter": str(pd.Period(e.accident_quarter, "Q")),
+            "age_months": int(e.age_months),
+            "earned_premium": r(e.earned_premium, 0),
+            "recorded_losses": r(e.incurred, 0),
+            "percent_developed": r(e.percent_developed),
+            "recorded_loss_ratio": r(e.reported_loss_ratio),
+            "ibnr_chain_ladder": r(e.ibnr, 0),
+            "ibnr_bornhuetter_ferguson": r(e.bf_ibnr, 0),
+            "ultimate_loss_ratio_bornhuetter_ferguson": r(e.bf_ultimate_loss_ratio),
+        } for e in estimates.itertuples()],
+        "development_factors": [{"from_age_months": int(f.age_months), "factor": r(f.factor),
+                                 "cumulative_to_ultimate": r(f.cdf_to_ultimate)}
+                                for f in factors.head(6).itertuples()],
+        "expected_loss_ratio_used_by_bf": r(reserving.expected_loss_ratio(triangle)),
+        "definitions": {
+            "ibnr": "Incurred but not reported: expected further losses on claims that already happened "
+                    "(late-reported claims plus growth on open claims).",
+            "chain_ladder": "Recorded losses x cumulative development factor learned from older quarters.",
+            "bornhuetter_ferguson": "Recorded losses + expected loss ratio x earned premium x share not yet "
+                                    "developed; steadier for young quarters.",
+        },
+        "caveats": ["IBNR for the newest quarter is uncertain and best read as a range.",
+                    "This book is mostly property and develops within ~9 months; liability lines take years."],
     }
 
 

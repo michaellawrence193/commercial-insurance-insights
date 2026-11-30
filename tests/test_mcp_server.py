@@ -85,3 +85,17 @@ def test_at_risk_renewals_sorted():
 def test_claims_summary_totals_add_up():
     r = server.claims_summary()
     assert r["total_claims"] == sum(c["claims"] for c in r["by_cause"])
+
+
+def test_loss_development_matches_reserving_module(con):
+    import reserving
+    query = lambda sql, params=None: con.execute(sql, params or []).df()
+    expected = reserving.estimate_ultimates(reserving.load_triangle(query)).bf_ibnr.tail(8).sum()
+    rows = server.loss_development(8)["by_accident_quarter"]
+    assert len(rows) == 8
+    assert sum(row["ibnr_bornhuetter_ferguson"] for row in rows) == pytest.approx(expected, abs=8)
+
+
+def test_answer_key_not_exposed_to_the_ai():
+    tables = {t["table"] for t in server.list_tables()}
+    assert not any("true" in name or "planted" in name for name in tables)

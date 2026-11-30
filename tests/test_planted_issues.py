@@ -46,7 +46,8 @@ def test_nothing_rejected_that_was_not_planted(con, answer_key):
     ]))
     # Records quarantined only because their parent policy was are checked below
     rejected = ids(con, """
-        select record_id from audit.rejected_records where dq_issue != 'parent policy quarantined'
+        select record_id from audit.rejected_records
+        where dq_issue not in ('parent policy quarantined', 'parent claim quarantined')
     """)
     assert rejected == planted, f"Unexpected rejections: {rejected - planted}"
 
@@ -76,3 +77,14 @@ def test_state_codes_standardized(con, answer_key):
 def test_missing_emails_kept_and_surfaced(con, answer_key):
     flagged = ids(con, "select account_id from marts.dim_accounts where not has_email_on_file")
     assert flagged == set(answer_key["missing_email_accounts"])
+
+
+def test_cascaded_transactions_belong_to_planted_claims(con, answer_key):
+    bad_claims = set().union(*(answer_key[k] for k in [
+        "orphan_policy_claims", "loss_outside_policy_period_claims", "closed_before_reported_claims"]))
+    parents = ids(con, """
+        select t.claim_id from audit.rejected_records r
+        join staging.stg_claim_transactions t on r.record_id = t.transaction_id
+        where r.dq_issue = 'parent claim quarantined'
+    """)
+    assert parents == bad_claims

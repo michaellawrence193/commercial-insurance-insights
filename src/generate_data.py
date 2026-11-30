@@ -14,6 +14,7 @@ Tables produced (and the GRAIN of each -- what one row represents):
     policies.csv           one row per 12-month policy term
     claims.csv             one row per claim (a reported loss)
     acquisition_costs.csv  one row per cost line item to win a new account
+    claim_transactions.csv one row per change to a claim: reserve set, payment, revision, close
 
 Real source data is never clean, so we deliberately plant problems
 (see plant_data_quality_issues). The tests must catch every one.
@@ -161,6 +162,14 @@ def renewal_offer(had_large_claim: bool, claim_count: int) -> float:
     return round(float(np.clip(offer, -0.05, 0.30)), 4)
 
 
+# Claims that happened but weren't reported by the as-of date ("IBNR": incurred
+# but not reported). They're NOT in the export -- just like real life -- but we
+# record them in an answer key so the IBNR estimate can be checked against the truth.
+# Separate random generator, so recording them doesn't change any other data.
+UNREPORTED_CLAIMS = []
+ibnr_rng = np.random.default_rng(SEED + 200)
+
+
 def make_claims_for_term(account: dict, policy_id: str, start: date, end: date,
                          claim_rows: list) -> list:
     industry = INDUSTRIES[account["industry"]]
@@ -174,7 +183,12 @@ def make_claims_for_term(account: dict, policy_id: str, start: date, end: date,
         report_lag = int(rng.exponential(30 if cause == "Third-party injury" else 6))
         reported = loss_date + timedelta(days=report_lag)
         if reported >= AS_OF_DATE:
-            continue  # not reported yet as of the export (an "IBNR" claim in insurance terms)
+            # Not reported yet as of the export: an IBNR claim
+            severity = float(ibnr_rng.lognormal(np.log(industry[3]) - 0.5, 1.0))
+            UNREPORTED_CLAIMS.append({
+                "policy_id": policy_id, "loss_date": loss_date, "reported_date": reported,
+                "ultimate": 0.0 if ibnr_rng.random() < 0.06 else round(severity, 2)})
+            continue
         severity = float(rng.lognormal(np.log(industry[3]) - 0.5, 1.0))
         days_to_close = int(rng.gamma(2, 45 if cause == "Third-party injury" else 25))
         closed = reported + timedelta(days=days_to_close)
@@ -193,6 +207,7 @@ def make_claims_for_term(account: dict, policy_id: str, start: date, end: date,
             "claim_status": "Open" if is_open else ("Closed - no payment" if denied else "Closed - paid"),
             "paid_amount": paid,
             "reserve_amount": reserve,  # estimate of what's still to be paid on open claims
+            "true_ultimate": 0.0 if denied else round(severity, 2),  # true final cost (hidden)
         }
         claim_rows.append(claim)
         claims.append(claim)
@@ -322,7 +337,91 @@ def make_acquisition_costs(policies: pd.DataFrame) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------
-# 5. Plant data quality problems
+# 5. Claim transactions (how each claim developed over time)
+# ---------------------------------------------------------------------------
+# The claims table is a SNAPSHOT: what's been paid and reserved as of today.
+# Behind it, every claim has a history. When it's reported, an adjuster sets
+# a first estimate (the "case reserve"); payments go out; the estimate is
+# revised as more is learned; finally the claim closes. Early estimates are
+# usually off -- injury claims in particular tend to start too low -- so a
+# period's incurred losses keep changing for months. That's "loss development".
+#
+# Each transaction records two amounts:
+#   paid_amount     money paid out
+#   reserve_change  change in the case reserve (estimate of what's still owed)
+# Their running totals always end at the claim's snapshot values.
+txn_rng = np.random.default_rng(SEED + 300)
+
+
+def make_claim_transactions(claims: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+
+    def add(claim_id, when, kind, paid, reserve_change):
+        rows.append({"transaction_id": None, "claim_id": claim_id, "transaction_date": when,
+                     "transaction_type": kind, "paid_amount": round(paid, 2),
+                     "reserve_change": round(reserve_change, 2)})
+
+    for c in claims.itertuples():
+        start = c.reported_date
+        end = c.closed_date if c.closed_date is not None and not pd.isna(c.closed_date) else AS_OF_DATE - timedelta(days=1)
+        span = max((end - start).days, 0)
+        ultimate = c.true_ultimate
+        injury = c.cause_of_loss == "Third-party injury"
+
+        # First estimate: injury claims typically start well below their final cost
+        first_guess = ultimate * txn_rng.lognormal(np.log(0.70 if injury else 0.95), 0.35) \
+            if ultimate > 0 else txn_rng.uniform(1000, 5000)
+        reserve, paid_total = round(first_guess, 2), 0.0
+        add(c.claim_id, start, "Reserve set", 0.0, reserve)
+
+        # Payments spread across the claim's life (none on a denied claim)
+        n_payments = 0 if c.paid_amount == 0 else int(txn_rng.integers(1, 4))
+        shares = txn_rng.dirichlet(np.ones(n_payments)) if n_payments else []
+        amounts = [round(c.paid_amount * w, 2) for w in shares]
+        if amounts:
+            amounts[-1] = round(c.paid_amount - sum(amounts[:-1]), 2)   # exact total
+        days = sorted(int(txn_rng.integers(0, span + 1)) for _ in amounts)
+
+        for amount, day in zip(amounts, days):
+            when = start + timedelta(days=day)
+            # Revise the estimate: closer to the truth the further along the claim is
+            progress = day / span if span else 1.0
+            estimate = ultimate + (first_guess - ultimate) * (1 - progress) * txn_rng.uniform(0.5, 1.0)
+            new_reserve = max(estimate - paid_total, amount)
+            if abs(new_reserve - reserve) >= 0.01:
+                add(c.claim_id, when, "Reserve change", 0.0, new_reserve - reserve)
+                reserve = round(new_reserve, 2)
+            add(c.claim_id, when, "Payment", amount, -amount)      # paying reduces what's still owed
+            reserve, paid_total = round(reserve - amount, 2), paid_total + amount
+
+        # End exactly at the snapshot: closed claims have no reserve left; open ones have today's reserve
+        target = 0.0 if c.claim_status != "Open" else c.reserve_amount
+        if abs(target - reserve) >= 0.005:
+            kind = "Close" if c.claim_status != "Open" else "Reserve change"
+            when = end if c.claim_status != "Open" else start + timedelta(days=max(days, default=0))
+            add(c.claim_id, when, kind, 0.0, target - reserve)
+        elif c.claim_status != "Open":
+            add(c.claim_id, end, "Close", 0.0, 0.0)
+
+    df = pd.DataFrame(rows)
+    df = df.sort_values(["transaction_date", "claim_id"], kind="stable").reset_index(drop=True)
+    df["transaction_id"] = [f"TX{i:07d}" for i in range(1, len(df) + 1)]
+    return df
+
+
+def true_losses(claims: pd.DataFrame) -> pd.DataFrame:
+    """Answer key: the TRUE final cost of every claim, reported or not. Used only to
+    check the IBNR estimate -- never loaded into the warehouse."""
+    reported = claims[["claim_id", "policy_id", "loss_date", "true_ultimate"]].rename(columns={"true_ultimate": "ultimate"})
+    reported.insert(0, "status", "reported")
+    unreported = pd.DataFrame(UNREPORTED_CLAIMS)[["policy_id", "loss_date", "ultimate"]]
+    unreported.insert(0, "status", "not yet reported")
+    unreported.insert(1, "claim_id", None)
+    return pd.concat([reported, unreported], ignore_index=True)
+
+
+# ---------------------------------------------------------------------------
+# 6. Plant data quality problems
 # ---------------------------------------------------------------------------
 # Each one mirrors a real problem in insurance data. The answer key records
 # exactly which records were corrupted, so the tests can prove they caught them.
@@ -393,6 +492,8 @@ def main():
     agencies = make_agencies()
     accounts, policies, claims = make_book(agencies)
     acquisition_costs = make_acquisition_costs(policies)   # from policies BEFORE issues are planted
+    claim_transactions = make_claim_transactions(claims)    # from claims BEFORE issues are planted
+    answer_losses = true_losses(claims)
 
     accounts, policies, claims, issues, answer_key = plant_data_quality_issues(accounts, policies, claims)
 
@@ -403,13 +504,16 @@ def main():
         "policies": policies,
         "claims": claims,
         "acquisition_costs": acquisition_costs,
+        "claim_transactions": claim_transactions,
     }
+    tables["claims"] = tables["claims"].drop(columns="true_ultimate")     # the truth stays hidden
     for name, df in tables.items():
         df.to_csv(OUTPUT_DIR / f"{name}.csv", index=False)
         print(f"  {name + '.csv':<22} {len(df):>6,} rows")
 
     (OUTPUT_DIR / "_planted_issues.txt").write_text("\n".join(issues) + "\n")
     (OUTPUT_DIR / "_planted_issues.json").write_text(json.dumps(answer_key, indent=2))
+    answer_losses.to_csv(OUTPUT_DIR / "_true_ultimate_losses.csv", index=False)
     print(f"\nPlanted {len(issues)} kinds of data quality issues (see data/raw/_planted_issues.txt)")
     print(f"Data written to {OUTPUT_DIR}")
 
