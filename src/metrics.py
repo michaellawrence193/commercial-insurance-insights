@@ -16,6 +16,11 @@ Definitions (as of the data's "today", October 1, 2026):
                        ("accident period" basis: losses matched to when they occurred)
     Retention          renewed / (renewed + lapsed), for terms expiring in the period;
                        cancellations aren't renewal decisions, so they're excluded
+    Expense ratio      underwriting expenses / earned premium: agency commission (earned
+                       along with the premium), the cost of winning new accounts, and
+                       other operating expenses (an assumed share of premium)
+    Combined ratio     loss ratio + expense ratio. Under 100% means the insurance itself
+                       made money, before any investment income
 """
 
 import pandas as pd
@@ -26,6 +31,10 @@ LAST_MONTH = "2026-09-01"
 WINDOW_START, WINDOW_END = "2025-10-01", "2026-09-30"           # last 12 months
 PRIOR_START, PRIOR_END = "2024-10-01", "2025-09-30"             # the 12 months before
 
+# Salaries, systems, rent... The data has no expense ledger, so this is an assumption,
+# stated openly. (Claims-handling costs, "LAE", are not included anywhere.)
+OTHER_EXPENSE_RATIO = 0.10
+
 DEFINITIONS = {
     "policies_in_force": "Policies covering the last day of the month.",
     "earned_premium": "Premium for coverage actually provided in the period.",
@@ -33,6 +42,10 @@ DEFINITIONS = {
                   "divided by earned premium for the same period.",
     "retention": "Renewed / (renewed + lapsed) for terms expiring in the period; "
                  "cancellations are excluded.",
+    "expense_ratio": "Underwriting expenses / earned premium: earned agency commission, the cost of "
+                     f"winning new accounts, and other operating expenses (assumed {OTHER_EXPENSE_RATIO:.0%} "
+                     "of premium). Claims-handling costs are not included.",
+    "combined_ratio": "Loss ratio + expense ratio. Under 100% means underwriting made a profit.",
 }
 
 
@@ -62,14 +75,30 @@ def period_kpis(query, industries, start: str, end: str) -> dict:
                and expiration_date between '{start}' and '{end}')                      as retention,
             (select count(*) from marts.fct_policy_months
              where {where} and in_force_at_month_end
-               and month_start = date_trunc('month', date '{end}'))                    as policies_in_force
+               and month_start = date_trunc('month', date '{end}'))                    as policies_in_force,
+            -- Commission is earned along with the premium it was paid on
+            (select coalesce(sum(pm.earned_premium * p.commission_pct), 0)
+             from marts.fct_policy_months pm join marts.fct_policies p using (policy_id)
+             where {industry_filter(industries, "pm.industry")}
+               and pm.month_start between '{start}' and '{end}')                       as earned_commission,
+            (select coalesce(sum(amount), 0) from marts.fct_acquisition_costs
+             where {where} and cost_date between '{start}' and '{end}')                as acquisition_costs
     """).iloc[0]
     earned = float(row.earned_premium or 0)
+    expenses = float(row.earned_commission) + float(row.acquisition_costs) + OTHER_EXPENSE_RATIO * earned
+    loss_ratio = float(row.incurred_losses) / earned if earned else None
+    expense_ratio = expenses / earned if earned else None
     return {
         "policies_in_force": int(row.policies_in_force),
         "earned_premium": earned,
         "incurred_losses": float(row.incurred_losses),
-        "loss_ratio": float(row.incurred_losses) / earned if earned else None,
+        "loss_ratio": loss_ratio,
+        "commission": float(row.earned_commission),
+        "acquisition_costs": float(row.acquisition_costs),
+        "other_expenses": OTHER_EXPENSE_RATIO * earned,
+        "expense_ratio": expense_ratio,
+        "combined_ratio": loss_ratio + expense_ratio if earned else None,
+        "underwriting_profit": earned - float(row.incurred_losses) - expenses,
         "claim_count": int(row.claim_count),
         "retention": float(row.retention) if row.retention is not None else None,
     }

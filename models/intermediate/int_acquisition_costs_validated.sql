@@ -7,6 +7,6 @@ select
         when p.is_renewal                             then 'policy is a renewal, not new business'
         when c.amount <= 0                            then 'amount is zero or negative'
     end                                               as dq_issue
-from staging.stg_acquisition_costs c
-left join intermediate.int_policies_validated p
+from {{ ref('stg_acquisition_costs') }} c
+left join {{ ref('int_policies_validated') }} p
     on c.policy_id = p.policy_id

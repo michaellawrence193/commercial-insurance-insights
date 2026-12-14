@@ -14,3 +14,6 @@ joblib>=1.4
 # Part 3: dashboard and AI access
 streamlit>=1.50
 mcp>=2.2
+
+# Transformations
+dbt-duckdb>=1.9

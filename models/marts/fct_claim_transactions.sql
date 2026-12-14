@@ -13,6 +13,6 @@ select
     t.paid_amount,
     t.reserve_change,
     t.paid_amount + t.reserve_change               as incurred_change
-from intermediate.int_claim_transactions_validated t
-join marts.fct_claims c on t.claim_id = c.claim_id
+from {{ ref('int_claim_transactions_validated') }} t
+join {{ ref('fct_claims') }} c on t.claim_id = c.claim_id
 where t.dq_issue is null

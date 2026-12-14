@@ -122,17 +122,27 @@ with tab_book:
     kpis = metrics.book_kpis(q, picked)
     now, before = kpis["last_12_months"], kpis["prior_12_months"]
 
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("Policies in force", f"{now['policies_in_force']:,}",
               f"{now['policies_in_force'] - before['policies_in_force']:+,} vs. a year ago")
-    c2.metric("Earned premium, last 12 months", f"${now['earned_premium'] / 1e6:,.2f}M",
-              f"{now['earned_premium'] / before['earned_premium'] - 1:+.1%} vs. prior 12 months")
-    c3.metric("Loss ratio, last 12 months", f"{now['loss_ratio']:.1%}",
+    c2.metric("Earned premium, 12 mo.", f"${now['earned_premium'] / 1e6:,.2f}M",
+              f"{now['earned_premium'] / before['earned_premium'] - 1:+.1%} vs. prior 12 mo.")
+    c3.metric("Loss ratio, 12 mo.", f"{now['loss_ratio']:.1%}",
               f"{(now['loss_ratio'] - before['loss_ratio']) * 100:+.1f} pts", delta_color="inverse",
               help=metrics.DEFINITIONS["loss_ratio"])
-    c4.metric("Retention, last 12 months", f"{now['retention']:.1%}",
+    c4.metric("Combined ratio, 12 mo.", f"{now['combined_ratio']:.1%}",
+              f"{(now['combined_ratio'] - before['combined_ratio']) * 100:+.1f} pts", delta_color="inverse",
+              help=metrics.DEFINITIONS["combined_ratio"] + " " + metrics.DEFINITIONS["expense_ratio"])
+    c5.metric("Retention, 12 mo.", f"{now['retention']:.1%}",
               f"{(now['retention'] - before['retention']) * 100:+.1f} pts",
               help=metrics.DEFINITIONS["retention"])
+
+    st.markdown(
+        f"**Where each premium dollar went** (last 12 months): {now['loss_ratio'] * 100:.0f}¢ to claims, "
+        f"{now['commission'] / now['earned_premium'] * 100:.0f}¢ to agency commission, "
+        f"{now['acquisition_costs'] / now['earned_premium'] * 100:.0f}¢ to winning new accounts, "
+        f"{metrics.OTHER_EXPENSE_RATIO * 100:.0f}¢ to other operating costs (assumed), leaving "
+        f"**{(1 - now['combined_ratio']) * 100:.0f}¢ of underwriting profit**.")
     st.caption("Recent loss ratios are **immature**: some recent losses haven't been reported yet, and "
                "open claims may need more money. The **Loss development** tab estimates how much "
                "(for the whole book; industry filters don't apply there).")
@@ -153,16 +163,21 @@ with tab_book:
     st.subheader("By industry, last 12 months")
     st.dataframe(
         metrics.by_industry(q, picked)[["industry", "policies_in_force", "earned_premium",
-                                        "loss_ratio", "claim_count", "retention"]],
+                                        "loss_ratio", "expense_ratio", "combined_ratio", "claim_count",
+                                        "retention"]],
         hide_index=True, width="stretch",
         column_config={
             "industry": "Industry",
             "policies_in_force": "Policies in force",
             "earned_premium": st.column_config.NumberColumn("Earned premium", format="dollar"),
             "loss_ratio": st.column_config.ProgressColumn("Loss ratio", format="percent", min_value=0, max_value=1),
+            "expense_ratio": st.column_config.NumberColumn("Expense ratio", format="percent"),
+            "combined_ratio": st.column_config.NumberColumn("Combined ratio", format="percent"),
             "claim_count": "Claims",
             "retention": st.column_config.NumberColumn("Retention", format="percent"),
         })
+    st.caption("Expense ratios run highest where premiums are smallest: winning an office account costs "
+               "about the same as winning a restaurant, but brings in far less premium.")
 
 # ---------------------------------------------------------------------------
 # Tab 2: Renewal pricing

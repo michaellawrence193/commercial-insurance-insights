@@ -1,0 +1,109 @@
+version: 2
+
+models:
+  - name: dim_agencies
+    description: One row per independent agency, with new-business and renewal commission rates.
+    columns:
+      - name: agency_id
+        data_tests: [unique, not_null]
+
+  - name: dim_accounts
+    description: One row per insured business. No owner name, email, phone or tax ID.
+    columns:
+      - name: account_id
+        data_tests: [unique, not_null]
+      - name: agency_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_agencies'), field: agency_id}
+      - name: state_code
+        data_tests:
+          - accepted_values:
+              arguments: {values: [SC, GA, NC, TX, FL]}
+      - name: industry
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [Restaurant, Retail store, Office / professional, Contractor, Auto repair, Salon / spa]
+
+  - name: fct_policies
+    description: >
+      One row per valid policy term. Written premium is the price of the full term; earned premium is
+      the share used up through the cancel date or 2026-09-30. Includes commission, claim count and
+      incurred losses.
+    columns:
+      - name: policy_id
+        data_tests: [unique, not_null]
+      - name: account_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_accounts'), field: account_id}
+      - name: agency_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_agencies'), field: agency_id}
+      - name: policy_status
+        data_tests:
+          - accepted_values:
+              arguments: {values: [Active, Renewed, Lapsed, Cancelled]}
+
+  - name: fct_claims
+    description: One row per valid claim. Incurred = paid + reserve.
+    columns:
+      - name: claim_id
+        data_tests: [unique, not_null]
+      - name: policy_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('fct_policies'), field: policy_id}
+      - name: claim_status
+        data_tests:
+          - accepted_values:
+              arguments: {values: [Open, Closed - paid, Closed - no payment]}
+
+  - name: fct_policy_months
+    description: One row per policy per calendar month in force. Earned premium spread by month (not rounded, so months add back up to the policy).
+    data_tests:
+      - unique:
+          arguments: {column_name: "policy_id || '|' || month_start"}
+    columns:
+      - name: policy_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('fct_policies'), field: policy_id}
+
+  - name: fct_acquisition_costs
+    description: One row per valid cost line spent to win a new account.
+    columns:
+      - name: cost_id
+        data_tests: [unique, not_null]
+      - name: policy_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('fct_policies'), field: policy_id}
+
+  - name: fct_claim_transactions
+    description: One row per valid claim transaction. Summing a claim's transactions reproduces its paid and reserve amounts exactly.
+    columns:
+      - name: transaction_id
+        data_tests: [unique, not_null]
+      - name: claim_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('fct_claims'), field: claim_id}
+      - name: transaction_type
+        data_tests:
+          - accepted_values:
+              arguments: {values: [Reserve set, Payment, Reserve change, Close]}
+
+  - name: fct_claim_valuations
+    description: One row per claim per month-end from the month it was reported. Point-in-time paid, case reserve and incurred.
+    data_tests:
+      - unique:
+          arguments: {column_name: "claim_id || '|' || valuation_date"}
+
+  - name: agg_loss_development
+    description: The loss development triangle. One row per accident quarter per development age (months); each cell is what was known about that quarter's losses at that age.
+    data_tests:
+      - unique:
+          arguments: {column_name: "accident_quarter || '|' || age_months"}

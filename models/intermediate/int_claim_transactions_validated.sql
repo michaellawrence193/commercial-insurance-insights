@@ -8,6 +8,6 @@ select
         when c.dq_issue is not null                   then 'parent claim quarantined'
         when t.transaction_date < c.reported_date     then 'transaction before claim was reported'
     end                                               as dq_issue
-from staging.stg_claim_transactions t
-left join intermediate.int_claims_validated c
+from {{ ref('stg_claim_transactions') }} t
+left join {{ ref('int_claims_validated') }} c
     on t.claim_id = c.claim_id

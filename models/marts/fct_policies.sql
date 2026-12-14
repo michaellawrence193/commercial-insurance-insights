@@ -9,7 +9,7 @@ with claim_totals as (
     select policy_id,
            count(*)                            as claim_count,
            sum(paid_amount + reserve_amount)   as incurred_losses
-    from intermediate.int_claims_validated
+    from {{ ref('int_claims_validated') }}
     where dq_issue is null
     group by policy_id
 )
@@ -45,8 +45,8 @@ select
                                                             as earned_premium,
     coalesce(c.claim_count, 0)                              as claim_count,
     coalesce(c.incurred_losses, 0)                          as incurred_losses
-from intermediate.int_policies_validated p
-join staging.stg_accounts a on p.account_id = a.account_id
-join staging.stg_agencies g on a.agency_id = g.agency_id
+from {{ ref('int_policies_validated') }} p
+join {{ ref('stg_accounts') }} a on p.account_id = a.account_id
+join {{ ref('stg_agencies') }} g on a.agency_id = g.agency_id
 left join claim_totals c on p.policy_id = c.policy_id
 where p.dq_issue is null

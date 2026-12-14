@@ -1,0 +1,27 @@
+# dbt project: the "T" in ELT. Python loads the raw CSVs into the warehouse
+# (src/build_models.py); dbt builds every model from them, in dependency
+# order, and tests each one before anything downstream is built.
+name: keystone
+version: "1.0.0"
+config-version: 2
+profile: keystone
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["dbt_tests"]        # "tests/" is pytest's
+target-path: "target"
+clean-targets: ["target"]
+
+models:
+  keystone:
+    +materialized: table
+    staging:
+      +schema: staging
+    intermediate:
+      +schema: intermediate
+    marts:
+      +schema: marts
+    audit:
+      +schema: audit
+    ml:
+      +schema: ml

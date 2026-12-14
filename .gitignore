@@ -12,3 +12,8 @@ artifacts/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# dbt
+target/
+logs/
+dbt_packages/

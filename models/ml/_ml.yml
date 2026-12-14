@@ -1,0 +1,12 @@
+version: 2
+
+models:
+  - name: policy_renewal_features
+    description: One row per policy term that reached (or is approaching) renewal. Inputs known before the renewal decision, plus the label (renewed). Active terms have no label and are scored by src/train_model.py.
+    columns:
+      - name: policy_id
+        data_tests: [unique, not_null]
+      - name: renewed
+        data_tests:
+          - accepted_values:
+              arguments: {values: [0, 1]}

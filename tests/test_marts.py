@@ -1,79 +1,13 @@
 """
-Tests that the marts are trustworthy. Each test is a SQL query that should
-return ZERO problem rows -- the same "generic tests" dbt ships with, plus
-insurance-specific business rules.
+Insurance business rules and reconciliation checks on the marts. Each test
+is a SQL query that should return ZERO problem rows.
+
+The generic checks -- unique and not-null keys, foreign keys, accepted
+values -- live in dbt's YAML files (models/**/_*.yml) and run inside
+`dbt build`, so a failure there stops anything downstream from being built.
 """
 
 import pytest
-
-# ---------------------------------------------------------------------------
-# Grain: every primary key is unique and never null
-# ---------------------------------------------------------------------------
-PRIMARY_KEYS = [
-    ("marts.dim_agencies", "agency_id"),
-    ("marts.dim_accounts", "account_id"),
-    ("marts.fct_policies", "policy_id"),
-    ("marts.fct_claims", "claim_id"),
-    ("marts.fct_policy_months", "policy_id, month_start"),
-    ("marts.fct_acquisition_costs", "cost_id"),
-]
-
-
-@pytest.mark.parametrize("table, key", PRIMARY_KEYS)
-def test_primary_key_is_unique(con, table, key):
-    duplicates = con.execute(f"""
-        select {key}, count(*) from {table} group by {key} having count(*) > 1
-    """).fetchall()
-    assert duplicates == [], f"{table} has duplicate keys, e.g. {duplicates[:3]}"
-
-
-@pytest.mark.parametrize("table, key", PRIMARY_KEYS)
-def test_primary_key_is_not_null(con, table, key):
-    null_check = " or ".join(f"{col.strip()} is null" for col in key.split(","))
-    n = con.execute(f"select count(*) from {table} where {null_check}").fetchone()[0]
-    assert n == 0
-
-
-# ---------------------------------------------------------------------------
-# Referential integrity
-# ---------------------------------------------------------------------------
-FOREIGN_KEYS = [
-    ("marts.dim_accounts", "agency_id", "marts.dim_agencies", "agency_id"),
-    ("marts.fct_policies", "account_id", "marts.dim_accounts", "account_id"),
-    ("marts.fct_policies", "agency_id", "marts.dim_agencies", "agency_id"),
-    ("marts.fct_claims", "policy_id", "marts.fct_policies", "policy_id"),
-    ("marts.fct_policy_months", "policy_id", "marts.fct_policies", "policy_id"),
-    ("marts.fct_acquisition_costs", "policy_id", "marts.fct_policies", "policy_id"),
-]
-
-
-@pytest.mark.parametrize("child, child_col, parent, parent_col", FOREIGN_KEYS)
-def test_foreign_key_has_parent(con, child, child_col, parent, parent_col):
-    orphans = con.execute(f"""
-        select distinct c.{child_col} from {child} c
-        left join {parent} p on c.{child_col} = p.{parent_col}
-        where p.{parent_col} is null
-    """).fetchall()
-    assert orphans == [], f"{child}.{child_col} has orphans: {orphans[:5]}"
-
-
-# ---------------------------------------------------------------------------
-# Accepted values
-# ---------------------------------------------------------------------------
-ACCEPTED_VALUES = [
-    ("marts.dim_accounts", "state_code", {"SC", "GA", "NC", "TX", "FL"}),
-    ("marts.dim_accounts", "industry", {"Restaurant", "Retail store", "Office / professional",
-                                        "Contractor", "Auto repair", "Salon / spa"}),
-    ("marts.fct_policies", "policy_status", {"Active", "Renewed", "Lapsed", "Cancelled"}),
-    ("marts.fct_claims", "claim_status", {"Open", "Closed - paid", "Closed - no payment"}),
-]
-
-
-@pytest.mark.parametrize("table, column, allowed", ACCEPTED_VALUES)
-def test_accepted_values(con, table, column, allowed):
-    actual = {row[0] for row in con.execute(f"select distinct {column} from {table}").fetchall()}
-    assert not actual - allowed, f"{table}.{column} has unexpected values: {actual - allowed}"
-
 
 # ---------------------------------------------------------------------------
 # Business rules (each query returns the rows that BREAK the rule)

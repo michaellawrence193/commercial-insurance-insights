@@ -9,6 +9,6 @@ select
     c.category,
     c.cost_date,
     c.amount
-from intermediate.int_acquisition_costs_validated c
-join marts.fct_policies p on c.policy_id = p.policy_id
+from {{ ref('int_acquisition_costs_validated') }} c
+join {{ ref('fct_policies') }} p on c.policy_id = p.policy_id
 where c.dq_issue is null

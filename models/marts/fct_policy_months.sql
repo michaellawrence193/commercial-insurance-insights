@@ -28,7 +28,7 @@ select
           / (date_diff('day', p.effective_date, p.expiration_date) + 1)      as earned_premium,
     -- In force on the last day of the month?
     m.month_end between p.effective_date and p.coverage_end_date      as in_force_at_month_end
-from marts.fct_policies p
+from {{ ref('fct_policies') }} p
 join months m
     on  p.effective_date <= m.month_end
     and p.coverage_end_date >= m.month_start

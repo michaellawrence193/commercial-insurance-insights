@@ -17,10 +17,10 @@ select
     coalesce(sum(t.paid_amount), 0)                        as cumulative_paid,
     coalesce(sum(t.reserve_change), 0)                     as case_reserve,
     coalesce(sum(t.paid_amount + t.reserve_change), 0)     as incurred
-from marts.fct_claims c
+from {{ ref('fct_claims') }} c
 join month_ends m
     on m.valuation_date >= c.reported_date
-left join marts.fct_claim_transactions t
+left join {{ ref('fct_claim_transactions') }} t
     on  t.claim_id = c.claim_id
     and t.transaction_date <= m.valuation_date
 group by all

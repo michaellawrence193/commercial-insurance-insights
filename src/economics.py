@@ -38,11 +38,13 @@ Used by both the dashboard and the MCP server, so their numbers always match.
 import numpy as np
 import pandas as pd
 
+import metrics
+
 HORIZON_MONTHS = 12
 OFFER_GRID = np.round(np.arange(0.0, 0.2001, 0.005), 3)      # 0% to 20% in half-point steps
 
 # Assumptions -- stated openly because they drive the answer
-EXPENSE_RATIO = 0.10        # admin, underwriting and overhead as a share of premium (excl. commission)
+EXPENSE_RATIO = metrics.OTHER_EXPENSE_RATIO   # admin and overhead, excl. commission (one shared assumption)
 CREDIBILITY_YEARS = 5       # years of history at which an account's own record gets 50% weight
 MONTHS_TO_REPLACE = 3       # the data doesn't link replacements to lost accounts, so this is assumed
 LOSS_TREND = 0.05           # claim costs rise each year (repairs, medical bills, lawsuits)

@@ -1,0 +1,25 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Generate source data
+        run: python src/generate_data.py
+      - name: Build the warehouse
+        run: python src/build_models.py
+      - name: Train the retention model
+        run: python src/train_model.py
+      - name: Run tests
+        run: pytest -v

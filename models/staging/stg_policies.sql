@@ -14,5 +14,5 @@ select
     cast(renewal_offer_pct as decimal(6, 4))  as renewal_offer_pct,
     cast(cancel_date as date)                 as cancel_date,
     policy_status
-from raw.policies
+from {{ source('raw', 'policies') }}
 qualify row_number() over (partition by policy_id order by effective_date) = 1

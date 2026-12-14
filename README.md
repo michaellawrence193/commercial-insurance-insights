@@ -1,5 +1,7 @@
 # Commercial Insurance Insights
 
+[![Tests](https://github.com/michaellawrence193/commercial-insurance-insights/actions/workflows/tests.yml/badge.svg)](https://github.com/michaellawrence193/commercial-insurance-insights/actions/workflows/tests.yml)
+
 An end-to-end analytics engineering project for **Keystone Mutual**, a fictional
 insurer that sells Business Owner's Policies (property + general liability) to
 small businesses through independent agencies: from messy policy-system data to
@@ -49,8 +51,21 @@ writes an answer key to `data/raw/_planted_issues.json`.
 
 ## The data model
 
-`src/build_models.py` loads the CSVs into DuckDB and builds SQL models in layers,
-the same pattern dbt uses. Each `.sql` file in `models/` documents its grain.
+The warehouse is built with **dbt**, in the standard ELT pattern:
+
+1. **Extract + load (Python):** `src/build_models.py` copies the raw CSVs into DuckDB's
+   `raw` schema, every column as text, exactly as received.
+2. **Transform (dbt):** `dbt build` runs every model in `models/` in the order their
+   `ref()` dependencies require, and **tests each model right after building it**. If a
+   test fails, everything downstream is skipped, so bad data never reaches the dashboard.
+
+Every model and key column is documented in YAML next to the SQL, and dbt generates a
+browsable docs site with a **lineage graph** tracing any table back to its raw sources:
+
+```powershell
+dbt docs generate --profiles-dir .
+dbt docs serve --profiles-dir .
+```
 
 ```
 raw  ──►  staging  ──►  intermediate  ──►  marts
@@ -80,11 +95,19 @@ raw  ──►  staging  ──►  intermediate  ──►  marts
 
 ## Data quality tests
 
-`pytest` runs 98 tests in a few seconds:
+Tests run in two places, each doing what it's best at:
+
+- **dbt (43 tests, inside `dbt build`):** unique and not-null keys, foreign keys and
+  accepted values, declared in YAML next to each model. A failure stops the build.
+- **pytest (82 tests):** insurance business rules, reconciliation, known-answer checks
+  against the planted issues and true losses, model and pricing logic, governance.
+
+**GitHub Actions** runs the full pipeline and both test suites on every push (badge at top).
 
 | Test file | What it checks |
 |---|---|
-| `test_marts.py` | Grain, referential integrity, accepted values, business rules (coverage period, no overlapping terms, earned ≤ written), and reconciliation (rows, incurred losses, and monthly earned premium) |
+| `test_marts.py` | Business rules (coverage period, no overlapping terms, earned ≤ written) and reconciliation (rows, incurred losses, monthly earned premium) |
+| `test_metrics.py` | Loss, expense and combined ratios are consistent; commission and industries reconcile to the book |
 | `test_planted_issues.py` | The pipeline caught **exactly** the planted records, by ID |
 | `test_governance.py` | No sensitive owner data in any mart |
 | `test_ml.py` | Features keep the policy grain, contain no outcome columns, and every active policy gets one valid score |
@@ -193,13 +216,29 @@ real insurers can only do years later:
   is why actuaries use it for young periods. IBNR for the newest quarter is a range, not a number.
 - This book is mostly property and develops within ~9 months; general liability takes years.
 
+## Profitability: combined ratio
+
+The **combined ratio** is the insurer's headline profitability number: losses plus
+underwriting expenses, as a share of earned premium. Under 100% means the insurance itself
+made money, before any investment income. Defined once in `src/metrics.py`:
+
+- **Expenses** = agency commission (earned along with the premium), the actual cost of winning
+  new accounts, and other operating costs (an assumed 10% of premium; the data has no expense
+  ledger). Claims-handling costs (LAE) aren't modeled.
+
+**Last 12 months: 67.6% combined** (40.2% losses + 27.4% expenses), down from 96.5% the year
+before. Of each premium dollar: 40¢ claims, 12¢ commission, 5¢ winning new accounts, 10¢ other
+costs, leaving 32¢ of underwriting profit. **Office accounts have the lowest losses but the
+highest expense ratio (33%)**: winning one costs about the same as winning a restaurant, for far
+less premium.
+
 ## Dashboard
 
 `src/dashboard.py` is a Streamlit app, filterable by industry:
 
-- **Book overview:** policies in force, earned premium, loss ratio and retention (last 12
-  months vs. the 12 before), monthly premium, a rolling 12-month loss ratio, and a
-  by-industry table.
+- **Book overview:** policies in force, earned premium, loss ratio, **combined ratio** and
+  retention (last 12 months vs. the 12 before), where each premium dollar went, monthly
+  premium, a rolling 12-month loss ratio, and a by-industry table.
 - **Renewal pricing:** a slider for the renewal increase, the **break-even curve** of
   expected 12-month profit, break-even by **risk tier**, and renewals in the next 90 days
   ranked by risk of lapsing.
@@ -249,7 +288,7 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1        # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 python src/generate_data.py      # 1. create the raw source data
-python src/build_models.py       # 2. build the warehouse
+python src/build_models.py       # 2. load the raw data, then build and test the warehouse with dbt
 python src/train_model.py        # 3. train the retention model and score active policies
 pytest                           # 4. run all tests
 streamlit run src/dashboard.py   # 5. open the dashboard

@@ -10,4 +10,4 @@ select
     claim_status,
     cast(paid_amount as decimal(12, 2))       as paid_amount,
     cast(reserve_amount as decimal(12, 2))    as reserve_amount
-from raw.claims
+from {{ source('raw', 'claims') }}

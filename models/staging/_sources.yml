@@ -1,0 +1,14 @@
+version: 2
+
+sources:
+  - name: raw
+    description: CSV exports from the policy administration system, loaded as-is (every column as text) by src/build_models.py.
+    schema: raw
+    tables:
+      - name: agencies
+      - name: accounts
+        description: Insured businesses. Contains sensitive owner details; never exposed past staging.
+      - name: policies
+      - name: claims
+      - name: acquisition_costs
+      - name: claim_transactions

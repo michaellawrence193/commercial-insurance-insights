@@ -22,7 +22,7 @@ cells as (
 
 premium as (
     select date_trunc('quarter', month_start) as accident_quarter, sum(earned_premium) as earned_premium
-    from marts.fct_policy_months group by 1
+    from {{ ref('fct_policy_months') }} group by 1
 )
 
 select
@@ -34,7 +34,7 @@ select
     coalesce(sum(v.incurred), 0)               as incurred,
     p.earned_premium
 from cells cl
-left join marts.fct_claim_valuations v
+left join {{ ref('fct_claim_valuations') }} v
     on  date_trunc('quarter', v.loss_date) = cl.accident_quarter
     and v.valuation_date = cl.evaluation_date
 join premium p using (accident_quarter)

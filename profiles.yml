@@ -1,0 +1,8 @@
+# Where dbt builds the warehouse. A local DuckDB file -- no server needed.
+keystone:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('KEYSTONE_DB_PATH', 'data/warehouse.duckdb') }}"
+      threads: 4

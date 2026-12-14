@@ -25,4 +25,4 @@ select
     tax_id,
     cast(first_policy_date as date)           as first_policy_date,
     cast(customer_since as date)              as customer_since
-from raw.accounts
+from {{ source('raw', 'accounts') }}

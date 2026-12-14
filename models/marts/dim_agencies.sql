@@ -1,2 +1,2 @@
 -- Grain: one row per independent agency
-select * from staging.stg_agencies
+select * from {{ ref('stg_agencies') }}

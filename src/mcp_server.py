@@ -169,14 +169,16 @@ def run_sql(sql: str) -> dict:
 @mcp.tool()
 def book_summary(industry: str | None = None) -> dict:
     """Headline metrics for the whole book or one industry: policies in force, earned premium,
-    loss ratio, claims and retention for the last 12 months, compared with the 12 months before,
-    plus open claims and their reserves."""
+    loss ratio, expense ratio, combined ratio, underwriting profit, claims and retention for the
+    last 12 months, compared with the 12 months before, plus open claims and their reserves."""
     industries = check_industry(industry)
     k = metrics.book_kpis(query_df, industries)
 
     def fmt(p):
         return {"policies_in_force": p["policies_in_force"], "earned_premium": r(p["earned_premium"], 0),
                 "incurred_losses": r(p["incurred_losses"], 0), "loss_ratio": r(p["loss_ratio"]),
+                "expense_ratio": r(p["expense_ratio"]), "combined_ratio": r(p["combined_ratio"]),
+                "underwriting_profit": r(p["underwriting_profit"], 0),
                 "claim_count": p["claim_count"], "retention": r(p["retention"])}
 
     return {

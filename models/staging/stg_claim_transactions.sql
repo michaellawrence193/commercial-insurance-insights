@@ -6,4 +6,4 @@ select
     transaction_type,
     cast(paid_amount as decimal(12, 2))       as paid_amount,
     cast(reserve_change as decimal(12, 2))    as reserve_change
-from raw.claim_transactions
+from {{ source('raw', 'claim_transactions') }}

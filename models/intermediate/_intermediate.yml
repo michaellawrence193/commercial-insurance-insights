@@ -1,0 +1,11 @@
+version: 2
+
+models:
+  - name: int_policies_validated
+    description: Every policy, with dq_issue set to the reason when it fails a business rule. Valid rows flow to marts; invalid rows to audit.
+  - name: int_claims_validated
+    description: Every claim, checked against its policy. A claim only counts if the loss happened while the policy was in force; claims on quarantined policies are quarantined with them.
+  - name: int_acquisition_costs_validated
+    description: Every acquisition cost line, checked against its policy (must be valid new business).
+  - name: int_claim_transactions_validated
+    description: Every claim transaction; transactions on quarantined claims are quarantined with them.

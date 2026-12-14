@@ -12,6 +12,6 @@ select
                                                       then 'loss date outside policy period'
         when c.closed_date < c.reported_date          then 'closed before reported'
     end                                               as dq_issue
-from staging.stg_claims c
-left join intermediate.int_policies_validated p
+from {{ ref('stg_claims') }} c
+left join {{ ref('int_policies_validated') }} p
     on c.policy_id = p.policy_id

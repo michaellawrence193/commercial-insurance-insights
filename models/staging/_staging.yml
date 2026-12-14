@@ -1,0 +1,33 @@
+version: 2
+
+models:
+  - name: stg_agencies
+    description: One row per independent agency.
+    columns:
+      - name: agency_id
+        data_tests: [unique, not_null]
+  - name: stg_accounts
+    description: One row per insured business, with states standardized. Holds sensitive owner details (name, email, phone, tax ID), which stop here.
+    columns:
+      - name: account_id
+        data_tests: [unique, not_null]
+  - name: stg_policies
+    description: One row per 12-month policy term. The source export has duplicate rows; this model keeps one per policy_id.
+    columns:
+      - name: policy_id
+        data_tests: [unique, not_null]
+  - name: stg_claims
+    description: One row per claim.
+    columns:
+      - name: claim_id
+        data_tests: [unique, not_null]
+  - name: stg_acquisition_costs
+    description: One row per cost line item spent to win a new account.
+    columns:
+      - name: cost_id
+        data_tests: [unique, not_null]
+  - name: stg_claim_transactions
+    description: One row per claim transaction.
+    columns:
+      - name: transaction_id
+        data_tests: [unique, not_null]

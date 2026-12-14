@@ -1,0 +1,10 @@
+version: 2
+
+models:
+  - name: rejected_records
+    description: One row per record that failed validation, with the reason. A worklist for the owners of the source system.
+    columns:
+      - name: source_table
+        data_tests:
+          - accepted_values:
+              arguments: {values: [policies, claims, acquisition_costs, claim_transactions]}
